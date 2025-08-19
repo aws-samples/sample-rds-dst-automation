@@ -1,93 +1,145 @@
-# RDS DST Automation
+# Automating Amazon RDS Backup and Maintenance Windows for Daylight Saving Time Shifts
 
+Automated serverless solution using EventBridge and Lambda to adjust RDS maintenance and backup windows during Daylight Saving Time (DST) transitions.
 
+## Overview
 
-## Getting started
+This solution addresses the challenge of maintaining consistent RDS backup and maintenance windows when DST changes occur. Since Amazon RDS operates on UTC, DST shifts can misalign intended maintenance schedules with actual execution times. This automated solution eliminates manual intervention and reduces operational overhead.
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+## Solution Architecture
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
+1. **EventBridge** triggers Lambda function on DST transitions
+2. **Lambda function** assumes IAM role in target account and updates RDS windows
+3. **Lambda** captures execution results for reporting
+4. **SNS notifications** deliver status updates
+5. **Resource tagging** prevents duplicate updates on manual runs
 
-## Add your files
+### Components
+- **Lambda Function**: Core automation logic (`rds.py`)
+- **CloudFormation Templates**: Infrastructure deployment
+- **Cross-Account Access**: IAM roles for multi-account operations
+- **EventBridge Rules**: Scheduled execution for DST transitions
 
-- [ ] [Create](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#create-a-file) or [upload](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#upload-a-file) files
-- [ ] [Add files using the command line](https://docs.gitlab.com/ee/gitlab-basics/add-file.html#add-a-file-using-the-command-line) or push an existing Git repository with the following command:
+## Files
 
+- `rds.py` - Lambda function implementation
+- `DSTMaster.yaml` - Master account CloudFormation template
+- `DSTAccount.yaml` - Target account IAM role template
+- `rds-function.zip` - Lambda deployment package
+
+## Features
+
+- Cross-account RDS resource management
+- Support for both RDS instances and clusters
+- Tag-based resource filtering
+- SNS notifications for operation status
+- CloudWatch monitoring and alarms
+- Configurable regions and schedules
+
+## Deployment Steps
+
+### Step 1: Deploy Core Functionality in Designated AWS Account
+Deploy `DSTMaster.yaml` to create EventBridge rules, Lambda function, SSM parameter, and SNS topic:
+
+```bash
+aws cloudformation create-stack \
+  --stack-name RDSDSTMasterStack \
+  --template-body file://DSTMaster.yaml \
+  --parameters \
+    ParameterKey=LambdaS3Bucket,ParameterValue=<S3_BUCKET> \
+    ParameterKey=AlertEmail,ParameterValue=<EMAIL> \
+    ParameterKey=DSTAccountRoleArns,ParameterValue="*" \
+  --capabilities CAPABILITY_NAMED_IAM
 ```
-cd existing_repo
-git remote add origin https://gitlab.aws.dev/sayyan/rds-dst-automation.git
-git branch -M main
-git push -uf origin main
+
+**Note**: Use `"*"` for DSTAccountRoleArns on first deployment. Update in Step 3.
+
+### Step 2: Deploy IAM Permissions in Target AWS Account
+Deploy `DSTAccount.yaml` in each account hosting RDS resources:
+
+```bash
+aws cloudformation create-stack \
+  --stack-name RDSDSTAccountStack \
+  --template-body file://DSTAccount.yaml \
+  --parameters ParameterKey=DSTMasterLambdaRoleArn,ParameterValue=<LAMBDA_ROLE_ARN> \
+  --capabilities CAPABILITY_NAMED_IAM
 ```
 
-## Integrate with your tools
+### Step 3: Update IAM Role ARNs in Designated Account
+Update the master stack with the role ARNs generated from Step 2:
 
-- [ ] [Set up project integrations](https://gitlab.aws.dev/sayyan/rds-dst-automation/-/settings/integrations)
+```bash
+aws cloudformation update-stack \
+  --stack-name RDSDSTMasterStack \
+  --use-previous-template \
+  --parameters \
+    ParameterKey=DSTAccountRoleArns,ParameterValue=<COMMA_SEPARATED_ROLE_ARNS> \
+  --capabilities CAPABILITY_NAMED_IAM
+```
 
-## Collaborate with your team
+## Configuration
 
-- [ ] [Invite team members and collaborators](https://docs.gitlab.com/ee/user/project/members/)
-- [ ] [Create a new merge request](https://docs.gitlab.com/ee/user/project/merge_requests/creating_merge_requests.html)
-- [ ] [Automatically close issues from merge requests](https://docs.gitlab.com/ee/user/project/issues/managing_issues.html#closing-issues-automatically)
-- [ ] [Enable merge request approvals](https://docs.gitlab.com/ee/user/project/merge_requests/approvals/)
-- [ ] [Set auto-merge](https://docs.gitlab.com/ee/user/project/merge_requests/merge_when_pipeline_succeeds.html)
+### Environment Variables
+- `REGIONS_LIST` - Comma-separated AWS regions
+- `TAG_LIST` - Resource filtering tags (key=value format)
+- `TOPIC_ARN` - SNS topic for notifications
 
-## Test and Deploy
+### Default Schedules
+- **DST Start**: Second Sunday in March at 8:00 UTC
+- **DST End**: First Sunday in November at 8:00 UTC
 
-Use the built-in continuous integration in GitLab.
+## Testing the Solution
 
-- [ ] [Get started with GitLab CI/CD](https://docs.gitlab.com/ee/ci/quick_start/)
-- [ ] [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/ee/user/application_security/sast/)
-- [ ] [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/ee/topics/autodevops/requirements.html)
-- [ ] [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/ee/user/clusters/agent/)
-- [ ] [Set up protected environments](https://docs.gitlab.com/ee/ci/environments/protected_environments.html)
+Test in non-production environment first. Manual execution via Lambda console:
 
-***
+```json
+{
+  "dst": "true"
+}
+```
 
-# Editing this README
+**Parameters:**
+- `"true"` - DST starting (spring forward)
+- `"false"` - DST ending (fall back)
 
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
+## Requirements
 
-## Suggestions for a good README
+- Python 3.11
+- boto3
+- Cross-account IAM roles with RDS permissions
+- S3 bucket for Lambda deployment package
 
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
+## Permissions
 
-## Name
-Choose a self-explaining name for your project.
+### Master Account Role
+- SSM parameter access
+- SNS publish
+- STS assume role
+- CloudWatch logs
 
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
+### Target Account Role
+- RDS describe/modify operations
+- RDS tagging operations
 
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
+## Clean Up
 
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
+To avoid future charges, delete CloudFormation stacks in both designated and target accounts:
 
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
+```bash
+aws cloudformation delete-stack --stack-name RDSDSTMasterStack
+aws cloudformation delete-stack --stack-name RDSDSTAccountStack
+```
 
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
+## Benefits
 
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
+This solution is valuable for organizations that:
+- Operate across multiple time zones
+- Have strict maintenance window requirements
+- Need consistent scheduling relative to business hours
+- Want to reduce operational overhead and eliminate manual processes
 
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
+## Monitoring
 
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
-
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
-
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
-
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
-
-## License
-For open source projects, say how it is licensed.
-
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+- CloudWatch alarm for Lambda function errors
+- SNS notifications for operation status
+- CloudWatch logs for troubleshooting

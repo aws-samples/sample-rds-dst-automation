@@ -1,0 +1,61 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: "Template to create IAM role and policy for DST Account RDS operations"
+
+Metadata:
+  AWS::CloudFormation::Interface:
+    ParameterGroups:
+      - Label:
+          default: "Role Configuration"
+        Parameters:
+          - DSTMasterLambdaRoleArn
+    ParameterLabels:
+      DSTMasterLambdaRoleArn:
+        default: "Master Lambda Role ARN"
+
+Parameters:
+  DSTMasterLambdaRoleArn:
+    Type: String
+    Description: "Enter Master Lambda IAM Role Arn from the designated account"
+    AllowedPattern: ^arn:aws[a-z0-9-]*:iam::[0-9]{12}:role/[a-zA-Z0-9-_/]+$
+    ConstraintDescription: "Must be a valid IAM role ARN"
+
+Resources: 
+  IAMRole: 
+    Type: "AWS::IAM::Role"
+    Properties: 
+      RoleName: !Sub "${AWS::StackName}-DSTAccountRole"
+      AssumeRolePolicyDocument: 
+        Version: "2012-10-17"
+        Statement: 
+          - Effect: "Allow"
+            Principal: 
+              AWS: !Ref DSTMasterLambdaRoleArn
+            Action: 
+              - "sts:AssumeRole"
+      Path: "/"
+
+  RolePolicies: 
+    Type: "AWS::IAM::Policy"
+    DependsOn: IAMRole
+    Properties: 
+      PolicyName: !Sub "${AWS::StackName}-DSTAccountPolicy"
+      PolicyDocument: 
+        Version: "2012-10-17"
+        Statement: 
+          - Sid: "RDSPermissions"
+            Effect: "Allow"
+            Action:
+              - rds:DescribeDBInstances
+              - rds:ModifyDBInstance
+              - rds:DescribeDBClusters
+              - rds:ModifyDBCluster
+              - rds:AddTagsToResource
+              - rds:ListTagsForResource
+            Resource: "*"
+      Roles:
+        - !Ref IAMRole
+Outputs:
+  DSTAccountRoleArn:
+    Description: "ARN of the created IAM Role"
+    Value: !GetAtt "IAMRole.Arn"
+
