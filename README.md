@@ -121,19 +121,132 @@ aws cloudformation update-stack \
 - **DST Start**: Second Sunday in March at 8:00 UTC
 - **DST End**: First Sunday in November at 8:00 UTC
 
-## Testing the Solution
+## Testing
 
-Test in non-production environment first. Manual execution via Lambda console:
+### Prerequisites for Testing
+- Solution deployed following the [Deployment](#deployment) steps
+- RDS instances with appropriate tags for filtering
+- AWS CLI configured with appropriate permissions
 
-```json
-{
-  "dst": "true"
-}
+### Manual Testing via AWS CLI
+
+Test the Lambda function manually using AWS CLI:
+
+#### DST Start Test (Spring Forward)
+```bash
+aws lambda invoke \
+  --function-name <STACK-NAME>-function \
+  --payload '{"dst": "true"}' \
+  --cli-binary-format raw-in-base64-out \
+  response.json
+
+cat response.json
 ```
 
-**Parameters:**
-- `"true"` - DST starting (spring forward)
-- `"false"` - DST ending (fall back)
+#### DST End Test (Fall Back)
+```bash
+aws lambda invoke \
+  --function-name <STACK-NAME>-function \
+  --payload '{"dst": "false"}' \
+  --cli-binary-format raw-in-base64-out \
+  response.json
+
+cat response.json
+```
+
+### Expected Results
+
+#### Successful Execution
+- **Status Code**: 200
+- **Response**: `{"statusCode": 200, "message": "Successfully Started/Ended DST"}`
+- **RDS Changes**: Maintenance and backup windows adjusted by ±1 hour
+- **Tags**: `dst` tag updated with operation value
+- **Notifications**: SNS success notification sent
+
+#### Time Window Examples
+**Original Windows:**
+- Maintenance: `sun:02:00-sun:03:00`
+- Backup: `03:00-04:00`
+
+**After DST Start (Spring Forward):**
+- Maintenance: `sun:01:00-sun:02:00` (1 hour earlier)
+- Backup: `02:00-03:00` (1 hour earlier)
+
+**After DST End (Fall Back):**
+- Maintenance: `sun:03:00-sun:04:00` (1 hour later)
+- Backup: `04:00-05:00` (1 hour later)
+
+### Verification Steps
+
+1. **Check RDS Windows**: Verify maintenance and backup windows changed
+```bash
+aws rds describe-db-instances \
+  --db-instance-identifier <INSTANCE-ID> \
+  --query 'DBInstances[0].[PreferredMaintenanceWindow,PreferredBackupWindow]'
+```
+
+2. **Check DST Tags**: Verify dst tag was updated
+```bash
+aws rds list-tags-for-resource \
+  --resource-name <INSTANCE-ARN> \
+  --query 'TagList[?Key==`dst`]'
+```
+
+3. **Check CloudWatch Logs**: Review execution logs
+```bash
+aws logs describe-log-streams \
+  --log-group-name "/aws/lambda/<STACK-NAME>-function" \
+  --order-by LastEventTime --descending --max-items 1
+```
+
+### Testing Scenarios
+
+#### Duplicate Prevention Test
+Run the same DST operation twice to verify duplicate prevention:
+```bash
+# First run - should process
+aws lambda invoke --function-name <STACK-NAME>-function --payload '{"dst": "true"}' response1.json
+
+# Second run - should skip (duplicate prevention)
+aws lambda invoke --function-name <STACK-NAME>-function --payload '{"dst": "true"}' response2.json
+```
+
+#### Tag Filtering Test
+- Create RDS instances with and without required tags
+- Verify only tagged resources are processed
+- Check logs for "Custom tags not matched" messages
+
+#### Multi-Region Test
+- Configure `REGIONS_LIST` with multiple regions
+- Create RDS instances in different regions
+- Verify processing across all specified regions
+
+### Error Testing
+
+#### Invalid Parameter Test
+```bash
+aws lambda invoke \
+  --function-name <STACK-NAME>-function \
+  --payload '{"dst": "invalid"}' \
+  response-error.json
+```
+**Expected**: `{"statusCode": 500, "message": "Invalid dst parameter. Must be 'true' or 'false'"}`
+
+### Troubleshooting
+
+#### Common Issues
+- **No resources processed**: Check tag filtering configuration
+- **Permission errors**: Verify cross-account IAM roles
+- **Timeout errors**: Check Lambda timeout settings for large deployments
+
+#### Log Analysis
+Check CloudWatch logs for detailed execution information:
+- Resource discovery and filtering
+- Time window calculations
+- RDS modification results
+- Error messages and stack traces
+
+For comprehensive testing procedures, see [TESTING.md](TESTING.md).
 
 ## Requirements
 
