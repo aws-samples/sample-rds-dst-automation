@@ -23,7 +23,6 @@ Resources:
   IAMRole: 
     Type: "AWS::IAM::Role"
     Properties: 
-      RoleName: !Sub "${AWS::StackName}-DSTAccountRole"
       AssumeRolePolicyDocument: 
         Version: "2012-10-17"
         Statement: 
@@ -56,6 +55,6 @@ Resources:
         - !Ref IAMRole
 Outputs:
   DSTAccountRoleArn:
-    Description: "ARN of the created IAM Role"
+    Description: "Account IAM Role ARN"
     Value: !GetAtt "IAMRole.Arn"
 

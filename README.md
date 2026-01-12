@@ -1,6 +1,19 @@
 # Automating Amazon RDS Backup and Maintenance Windows for Daylight Saving Time Shifts
 
-Automated serverless solution using EventBridge and Lambda to adjust RDS maintenance and backup windows during Daylight Saving Time (DST) transitions.
+This sample demonstrates an automated serverless solution using Amazon EventBridge and AWS Lambda to adjust RDS maintenance and backup windows during Daylight Saving Time (DST) transitions.
+
+## Table of Contents
+- [Overview](#overview)
+- [Solution Architecture](#solution-architecture)
+- [Prerequisites](#prerequisites)
+- [Deployment](#deployment)
+- [Testing](#testing)
+- [Configuration](#configuration)
+- [Monitoring](#monitoring)
+- [Clean Up](#clean-up)
+- [Security](#security)
+- [Contributing](#contributing)
+- [License](#license)
 
 ## Overview
 
@@ -36,7 +49,27 @@ This solution addresses the challenge of maintaining consistent RDS backup and m
 - CloudWatch monitoring and alarms
 - Configurable regions and schedules
 
-## Deployment Steps
+## Prerequisites
+
+Before deploying this solution, ensure you have:
+
+- AWS CLI configured with appropriate permissions
+- Python 3.11 or later
+- An S3 bucket for Lambda deployment package
+- Email address for SNS notifications
+- Cross-account access if managing RDS resources in multiple accounts
+
+### Required AWS Permissions
+
+The deploying user/role needs permissions for:
+- CloudFormation stack operations
+- IAM role and policy creation
+- Lambda function management
+- EventBridge rule creation
+- SNS topic and subscription management
+- SSM parameter operations
+
+## Deployment
 
 ### Step 1: Deploy Core Functionality in Designated AWS Account
 Deploy `DSTMaster.yaml` to create EventBridge rules, Lambda function, SSM parameter, and SNS topic:
@@ -130,16 +163,27 @@ aws cloudformation delete-stack --stack-name RDSDSTMasterStack
 aws cloudformation delete-stack --stack-name RDSDSTAccountStack
 ```
 
-## Benefits
+## Security
 
-This solution is valuable for organizations that:
-- Operate across multiple time zones
-- Have strict maintenance window requirements
-- Need consistent scheduling relative to business hours
-- Want to reduce operational overhead and eliminate manual processes
+This solution implements several security best practices:
 
-## Monitoring
+- **Encryption**: All data is encrypted in transit and at rest using AWS KMS
+- **Least Privilege**: IAM roles follow the principle of least privilege
+- **Cross-Account Access**: Uses IAM roles for secure cross-account operations
+- **Resource Isolation**: Lambda function has reserved concurrency limits
+- **Monitoring**: CloudWatch alarms and SNS notifications for operational visibility
 
-- CloudWatch alarm for Lambda function errors
-- SNS notifications for operation status
-- CloudWatch logs for troubleshooting
+### Security Considerations
+
+- Review and customize IAM policies based on your security requirements
+- Consider using AWS Organizations SCPs for additional guardrails
+- Regularly rotate KMS keys and review access patterns
+- Monitor CloudTrail logs for API activity
+
+## Contributing
+
+See [CONTRIBUTING](CONTRIBUTING.md) for more information.
+
+## License
+
+This library is licensed under the MIT-0 License. See the [LICENSE](LICENSE) file.

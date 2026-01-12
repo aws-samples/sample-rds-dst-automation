@@ -1,0 +1,23 @@
+# Development dependencies for RDS DST Automation
+# These are not needed for Lambda runtime (boto3 is provided by AWS)
+
+# Code formatting and linting
+black==23.12.1
+flake8==7.0.0
+isort==5.13.2
+
+# Type checking
+mypy==1.8.0
+boto3-stubs[rds,sns,ssm,sts]==1.34.0
+
+# Testing
+pytest==7.4.4
+pytest-cov==4.1.0
+moto==4.2.14
+
+# Documentation
+mkdocs==1.5.3
+mkdocs-material==9.5.3
+
+# AWS CLI for deployment
+awscli==1.32.6

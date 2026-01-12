@@ -50,11 +50,13 @@ Parameters:
     Type: Number
     Description: "CloudWatch Logs retention period in days"
     Default: 30
-    AllowedValues: [1, 3, 5, 7, 14, 30, 60, 90, 180, 365]
+    AllowedValues: [1,3,5,7,14,30,60,90,120,150,180,365,400,545,731,1827,3653]
   AlertEmail:
     Type: String
     Description: "Email address for notifications"
     AllowedPattern: "^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$"
+    ConstraintDescription: "Must be a valid email address and cannot be empty"
+    MinLength: 5
   Regions:
     Type: String
     Description: "Comma-separated list of regions (max 10)"
@@ -87,10 +89,84 @@ Resources:
       LogGroupName: !Sub "/aws/lambda/${LambdaFunction}"
       RetentionInDays: !Ref LogRetentionDays
 
+  LogGroupKMSKey:
+    Type: AWS::KMS::Key
+    Properties:
+      Description: KMS Key for CloudWatch Log Group encryption
+      EnableKeyRotation: true
+      KeyPolicy:
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Sub "arn:aws:iam::${AWS::AccountId}:root"
+            Action: "kms:*"
+            Resource: "*"
+          - Effect: Allow
+            Principal:
+              Service: !Sub "logs.${AWS::Region}.amazonaws.com"
+            Action:
+              - kms:Encrypt
+              - kms:Decrypt
+              - kms:ReEncrypt*
+              - kms:GenerateDataKey*
+              - kms:DescribeKey
+            Resource: "*"
+            Condition:
+              ArnEquals:
+                "kms:EncryptionContext:aws:logs:arn": !Sub "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/${AWS::StackName}-function"
+
   NotificationTopic:
     Type: AWS::SNS::Topic
     Properties:
       TopicName: !Sub "${AWS::StackName}-notifications"
+      KmsMasterKeyId: !Ref SNSTopicKMSKey
+
+  SNSTopicKMSKey:
+    Type: AWS::KMS::Key
+    Properties:
+      Description: KMS Key for SNS topic encryption
+      EnableKeyRotation: true
+      KeyPolicy:
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Sub "arn:aws:iam::${AWS::AccountId}:root"
+            Action: "kms:*"
+            Resource: "*"
+          - Effect: Allow
+            Principal:
+              Service: sns.amazonaws.com
+            Action:
+              - kms:Encrypt
+              - kms:Decrypt
+              - kms:ReEncrypt*
+              - kms:GenerateDataKey*
+              - kms:DescribeKey
+            Resource: "*"
+
+  LambdaEnvironmentKMSKey:
+    Type: AWS::KMS::Key
+    Properties:
+      Description: KMS Key for Lambda environment variable encryption
+      EnableKeyRotation: true
+      KeyPolicy:
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Sub "arn:aws:iam::${AWS::AccountId}:root"
+            Action: "kms:*"
+            Resource: "*"
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action:
+              - kms:Decrypt
+            Resource: "*"
+
+  DeadLetterQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      KmsMasterKeyId: alias/aws/sqs
 
   TopicSubscription:
     Type: AWS::SNS::Subscription
@@ -103,7 +179,6 @@ Resources:
     DependsOn: LambdaFunction
     Type: AWS::CloudWatch::Alarm
     Properties:
-      AlarmName: !Sub "${AWS::StackName}-errors"
       AlarmDescription: "Monitor for Lambda function errors"
       MetricName: Errors
       Namespace: AWS/Lambda
@@ -130,7 +205,6 @@ Resources:
   LambdaExecutionRole: 
     Type: AWS::IAM::Role
     Properties:
-      RoleName: !Sub "${AWS::StackName}-execution-role"
       AssumeRolePolicyDocument:
         Version: '2012-10-17'
         Statement:
@@ -176,6 +250,17 @@ Resources:
               - IsWildcardRole
               - !Sub arn:aws:iam::*:role/*
               - !Split [',', !Ref DSTAccountRoleArns]
+          - Sid: SQSDeadLetterQueue
+            Effect: Allow
+            Action:
+              - sqs:SendMessage
+            Resource: !GetAtt DeadLetterQueue.Arn
+          - Sid: KMSAccess
+            Effect: Allow
+            Action:
+              - kms:GenerateDataKey
+              - kms:Decrypt
+            Resource: !GetAtt SNSTopicKMSKey.Arn
 
   LambdaFunction:
     DependsOn: 
@@ -194,10 +279,14 @@ Resources:
           REGIONS_LIST: !Ref Regions
           TAG_LIST: !Ref Tags
           TOPIC_ARN: !Ref NotificationTopic
+      KmsKeyArn: !GetAtt LambdaEnvironmentKMSKey.Arn
       MemorySize: 128
       Role: !GetAtt LambdaExecutionRole.Arn 
       Runtime: python3.11
       Timeout: 300
+      ReservedConcurrentExecutions: 5
+      DeadLetterConfig:
+        TargetArn: !GetAtt DeadLetterQueue.Arn
 
   DSTStartScheduledRule: 
     Type: AWS::Events::Rule
