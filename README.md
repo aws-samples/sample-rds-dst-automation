@@ -82,12 +82,29 @@ You can deploy this solution using either the automated deployment script or man
 
 The `deploy.sh` script automates the deployment process with built-in validation and error handling.
 
-#### Step 1: Deploy Master Stack
+**Script Usage:**
 ```bash
-./deploy.sh master RDSDSTMasterStack <S3-BUCKET> <EMAIL> "us-east-1,us-west-2" "Environment=Production"
+./deploy.sh {master|account|package} [arguments]
 ```
 
-This command:
+#### Step 1: Deploy Master Stack
+```bash
+./deploy.sh master <stack-name> <s3-bucket> <alert-email> [regions] [tags]
+```
+
+**Example:**
+```bash
+./deploy.sh master RDSDSTMasterStack my-deployment-bucket user@example.com "us-east-1,us-west-2" "Environment=Production"
+```
+
+**Parameters:**
+- `<stack-name>`: CloudFormation stack name (e.g., `RDSDSTMasterStack`)
+- `<s3-bucket>`: S3 bucket for Lambda deployment package
+- `<alert-email>`: Email address for SNS notifications
+- `[regions]`: (Optional) Comma-separated regions (default: `us-east-1,us-east-2`)
+- `[tags]`: (Optional) Tag filtering (default: `none`)
+
+**What this does:**
 - Creates the Lambda deployment package
 - Uploads it to S3
 - Deploys the master CloudFormation stack
@@ -95,10 +112,19 @@ This command:
 
 #### Step 2: Deploy Account Stack
 ```bash
-./deploy.sh account RDSDSTAccountStack <LAMBDA-ROLE-ARN-FROM-STEP-1>
+./deploy.sh account <stack-name> <lambda-role-arn>
 ```
 
-This command:
+**Example:**
+```bash
+./deploy.sh account RDSDSTAccountStack arn:aws:iam::123456789012:role/RDSDSTMasterStack-LambdaExecutionRole-ABC123
+```
+
+**Parameters:**
+- `<stack-name>`: CloudFormation stack name (e.g., `RDSDSTAccountStack`)
+- `<lambda-role-arn>`: Lambda Execution Role ARN from Step 1
+
+**What this does:**
 - Deploys the account stack with IAM role
 - Outputs the Account Role ARN (save this for Step 3)
 
@@ -115,6 +141,12 @@ aws cloudformation update-stack \
 **For multiple accounts**, provide comma-separated role ARNs:
 ```bash
 ParameterValue="arn:aws:iam::111111111111:role/Role1,arn:aws:iam::222222222222:role/Role2"
+```
+
+**Optional: Package Only**
+To create the Lambda package without deploying:
+```bash
+./deploy.sh package
 ```
 
 ### Option 2: Manual Deployment
