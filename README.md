@@ -35,10 +35,11 @@ This solution addresses the challenge of maintaining consistent RDS backup and m
 
 ## Files
 
-- `rds.py` - Lambda function implementation
-- `DSTMaster.yaml` - Master account CloudFormation template
-- `DSTAccount.yaml` - Target account IAM role template
-- `rds-function.zip` - Lambda deployment package
+- `src/rds.py` - Lambda function implementation
+- `templates/DSTMaster.yaml` - Master account CloudFormation template
+- `templates/DSTAccount.yaml` - Target account IAM role template
+- `deploy.sh` - Automated deployment script
+- `deployment/` - Directory for generated Lambda package (created during deployment)
 
 ## Features
 
@@ -71,36 +72,83 @@ The deploying user/role needs permissions for:
 
 ## Deployment
 
-### Step 1: Deploy Core Functionality in Designated AWS Account
-Deploy `DSTMaster.yaml` to create EventBridge rules, Lambda function, SSM parameter, and SNS topic:
+You can deploy this solution using either the automated deployment script or manual CloudFormation commands.
 
+### Option 1: Automated Deployment (Recommended)
+
+The `deploy.sh` script automates the deployment process with built-in validation and error handling.
+
+#### Step 1: Deploy Master Stack
+```bash
+./deploy.sh master RDSDSTMasterStack <S3-BUCKET> <EMAIL> "us-east-1,us-west-2" "Environment=Production"
+```
+
+This command:
+- Creates the Lambda deployment package
+- Uploads it to S3
+- Deploys the master CloudFormation stack
+- Outputs the Lambda Execution Role ARN (save this for Step 2)
+
+#### Step 2: Deploy Account Stack
+```bash
+./deploy.sh account RDSDSTAccountStack <LAMBDA-ROLE-ARN-FROM-STEP-1>
+```
+
+This command:
+- Deploys the account stack with IAM role
+- Outputs the Account Role ARN (save this for Step 3)
+
+#### Step 3: Update Master Stack
+```bash
+aws cloudformation update-stack \
+  --stack-name RDSDSTMasterStack \
+  --use-previous-template \
+  --parameters \
+    ParameterKey=DSTAccountRoleArns,ParameterValue="<ACCOUNT-ROLE-ARN-FROM-STEP-2>" \
+  --capabilities CAPABILITY_NAMED_IAM
+```
+
+**For multiple accounts**, provide comma-separated role ARNs:
+```bash
+ParameterValue="arn:aws:iam::111111111111:role/Role1,arn:aws:iam::222222222222:role/Role2"
+```
+
+### Option 2: Manual Deployment
+
+#### Step 1: Create Lambda Package
+```bash
+cd src
+zip -r ../deployment/rds-function.zip rds.py
+cd ..
+aws s3 cp deployment/rds-function.zip s3://<S3-BUCKET>/
+```
+
+#### Step 2: Deploy Master Stack
 ```bash
 aws cloudformation create-stack \
   --stack-name RDSDSTMasterStack \
-  --template-body file://DSTMaster.yaml \
+  --template-body file://templates/DSTMaster.yaml \
   --parameters \
     ParameterKey=LambdaS3Bucket,ParameterValue=<S3_BUCKET> \
     ParameterKey=AlertEmail,ParameterValue=<EMAIL> \
+    ParameterKey=Regions,ParameterValue="us-east-1,us-west-2" \
+    ParameterKey=Tags,ParameterValue="Environment=Production" \
     ParameterKey=DSTAccountRoleArns,ParameterValue="*" \
   --capabilities CAPABILITY_NAMED_IAM
 ```
 
-**Note**: Use `"*"` for DSTAccountRoleArns on first deployment. Update in Step 3.
+**Note**: Use `"*"` for DSTAccountRoleArns initially. Update in Step 4.
 
-### Step 2: Deploy IAM Permissions in Target AWS Account
-Deploy `DSTAccount.yaml` in each account hosting RDS resources:
-
+#### Step 3: Deploy Account Stack
 ```bash
 aws cloudformation create-stack \
   --stack-name RDSDSTAccountStack \
-  --template-body file://DSTAccount.yaml \
+  --template-body file://templates/DSTAccount.yaml \
   --parameters ParameterKey=DSTMasterLambdaRoleArn,ParameterValue=<LAMBDA_ROLE_ARN> \
   --capabilities CAPABILITY_NAMED_IAM
 ```
 
-### Step 3: Update IAM Role ARNs in Designated Account
-Update the master stack with the role ARNs generated from Step 2:
-
+#### Step 4: Update Master Stack
 ```bash
 aws cloudformation update-stack \
   --stack-name RDSDSTMasterStack \
