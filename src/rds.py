@@ -178,10 +178,12 @@ class DSTManager:
         """Main function to process DST updates across accounts"""
         self.dst = dst
         try:
-            role_arns = self.ssm.get_parameter(Name='iam_role_arns')['Parameter']['Value']
+            # Get parameter name from environment variable, fallback to default
+            param_name = os.environ.get('PARAM_NAME', 'iam_role_arns')
+            role_arns = self.ssm.get_parameter(Name=param_name)['Parameter']['Value']
         except ClientError as e:
-            logger.error(f"Failed to get IAM role ARNs: {str(e)}")
-            self.send_notification("failed", "Error retrieving IAM role ARNs")
+            logger.error(f"Failed to get IAM role ARNs from parameter {param_name}: {str(e)}")
+            self.send_notification("failed", f"Error retrieving IAM role ARNs from parameter {param_name}")
             return False
 
         # Check for wildcard - indicates step 2 or step 3 not completed

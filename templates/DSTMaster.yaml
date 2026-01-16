@@ -197,7 +197,7 @@ Resources:
   DSTIAMRoleParameter:
     Type: AWS::SSM::Parameter
     Properties:
-      Name: iam_role_arns
+      Name: !Sub "${AWS::StackName}-iam-role-arns"
       Type: StringList
       Value: !Ref DSTAccountRoleArns
       Description: List of IAM Role Arns for master role to assume
@@ -228,7 +228,7 @@ Resources:
               - ssm:GetParameter
               - ssm:GetParameters
             Resource: 
-              - !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/iam_role_arns"
+              - !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${AWS::StackName}-iam-role-arns"
           - Sid: SNSPublish
             Effect: Allow
             Action:
@@ -279,6 +279,7 @@ Resources:
           REGIONS_LIST: !Ref Regions
           TAG_LIST: !Ref Tags
           TOPIC_ARN: !Ref NotificationTopic
+          PARAM_NAME: !Sub "${AWS::StackName}-iam-role-arns"
       KmsKeyArn: !GetAtt LambdaEnvironmentKMSKey.Arn
       MemorySize: 128
       Role: !GetAtt LambdaExecutionRole.Arn 
