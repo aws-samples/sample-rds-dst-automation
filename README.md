@@ -25,7 +25,9 @@ This solution addresses the challenge of maintaining consistent RDS backup and m
 2. **Lambda function** assumes IAM role in target account and updates RDS windows
 3. **Lambda** captures execution results for reporting
 4. **SNS notifications** deliver status updates
-5. **Resource tagging** prevents duplicate updates on manual runs
+5. **Resource tagging** serves two purposes:
+   - **Duplicate prevention**: DST tag tracks processing status to prevent duplicate updates
+   - **Selective filtering**: Custom tags enable processing only specific RDS resources
 
 ### Components
 - **Lambda Function**: Core automation logic (`rds.py`)
@@ -43,12 +45,14 @@ This solution addresses the challenge of maintaining consistent RDS backup and m
 
 ## Features
 
-- Cross-account RDS resource management
-- Support for both RDS instances and clusters
-- Tag-based resource filtering
-- SNS notifications for operation status
-- CloudWatch monitoring and alarms
-- Configurable regions and schedules
+- **Cross-account RDS resource management** - Manage RDS instances across multiple AWS accounts
+- **Multi-resource support** - Handles both RDS instances and Aurora clusters
+- **Tag-based resource filtering** - Selectively process resources using custom tags (e.g., `Environment=Production`)
+- **Duplicate prevention** - Automatic DST tag management prevents redundant updates
+- **SNS notifications** - Real-time alerts for operation status and errors
+- **CloudWatch monitoring** - Comprehensive logging and error alarms
+- **Multi-region support** - Process RDS resources across multiple AWS regions
+- **Configurable schedules** - Customize DST transition dates and times
 
 ## Prerequisites
 
@@ -161,13 +165,43 @@ aws cloudformation update-stack \
 ## Configuration
 
 ### Environment Variables
-- `REGIONS_LIST` - Comma-separated AWS regions
-- `TAG_LIST` - Resource filtering tags (key=value format)
-- `TOPIC_ARN` - SNS topic for notifications
+- **REGIONS_LIST** - Comma-separated AWS regions (e.g., `us-east-1,us-west-2`)
+- **TAG_LIST** - Resource filtering tags in key=value format (e.g., `Environment=Production,Project=MyApp`)
+- **TOPIC_ARN** - SNS topic for notifications
+
+### Tag-Based Resource Filtering
+
+The solution uses two types of tags:
+
+#### 1. Custom Filter Tags (TAG_LIST)
+Define which RDS resources to process using custom tags. Only resources matching **all** specified tags will be updated.
+
+**Examples:**
+```bash
+# Process only production resources
+TAG_LIST="Environment=Production"
+
+# Process resources matching multiple tags (AND logic)
+TAG_LIST="Environment=Production,Project=MyApp"
+
+# Process all resources (no filtering)
+TAG_LIST="none"
+```
+
+#### 2. DST Status Tag (Automatic)
+The solution automatically manages a `dst` tag on each processed resource:
+- **Purpose**: Prevents duplicate processing during the same DST transition
+- **Values**: `"true"` (DST started) or `"false"` (DST ended)
+- **Behavior**: Resources with matching DST tag value are skipped
+
+**Example workflow:**
+1. DST Start runs → Updates windows → Sets `dst=true`
+2. DST Start runs again → Skips resources with `dst=true` (duplicate prevention)
+3. DST End runs → Updates windows → Sets `dst=false`
 
 ### Default Schedules
-- **DST Start**: Second Sunday in March at 8:00 UTC
-- **DST End**: First Sunday in November at 8:00 UTC
+- **DST Start**: Second Sunday in March at 8:00 UTC (`0 8 ? MAR 1#2 *`)
+- **DST End**: First Sunday in November at 8:00 UTC (`0 8 ? NOV 1#1 *`)
 
 ## Testing
 
