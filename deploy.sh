@@ -75,29 +75,44 @@ deploy_master_stack() {
     local alert_email=$3
     local regions=${4:-"us-east-1,us-east-2"}
     local tags=${5:-"none"}
+    local deploy_region=${6:-""}
     
     print_status "Deploying master stack: $stack_name"
     
+    # Add region flag if specified
+    local region_flag=""
+    if [ -n "$deploy_region" ]; then
+        region_flag="--region $deploy_region"
+        print_status "Deploying to region: $deploy_region"
+    fi
+    
+    # Escape commas in regions and tags parameters to prevent AWS CLI v2 from parsing as list
+    local escaped_regions="${regions//,/\\,}"
+    local escaped_tags="${tags//,/\\,}"
+    
+    # Use individual parameter flags to avoid parsing issues
     aws cloudformation create-stack \
-        --stack-name $stack_name \
+        --stack-name "$stack_name" \
         --template-body file://templates/DSTMaster.yaml \
         --parameters \
-            ParameterKey=LambdaS3Bucket,ParameterValue=$s3_bucket \
-            ParameterKey=AlertEmail,ParameterValue=$alert_email \
-            ParameterKey=Regions,ParameterValue="$regions" \
-            ParameterKey=Tags,ParameterValue="$tags" \
-            ParameterKey=DSTAccountRoleArns,ParameterValue="*" \
-        --capabilities CAPABILITY_NAMED_IAM
+            "ParameterKey=LambdaS3Bucket,ParameterValue=$s3_bucket" \
+            "ParameterKey=AlertEmail,ParameterValue=$alert_email" \
+            "ParameterKey=Regions,ParameterValue=$escaped_regions" \
+            "ParameterKey=Tags,ParameterValue=$escaped_tags" \
+            "ParameterKey=DSTAccountRoleArns,ParameterValue=*" \
+        --capabilities CAPABILITY_NAMED_IAM \
+        $region_flag
     
     print_status "Waiting for stack creation to complete..."
-    aws cloudformation wait stack-create-complete --stack-name $stack_name
+    aws cloudformation wait stack-create-complete --stack-name "$stack_name" $region_flag
     
     if [ $? -eq 0 ]; then
         print_status "Master stack deployed successfully"
         
         # Get the Lambda execution role ARN
         local lambda_role_arn=$(aws cloudformation describe-stacks \
-            --stack-name $stack_name \
+            --stack-name "$stack_name" \
+            $region_flag \
             --query 'Stacks[0].Outputs[?OutputKey==`LambdaExecutionRoleArn`].OutputValue' \
             --output text)
         
@@ -117,20 +132,20 @@ deploy_account_stack() {
     print_status "Deploying account stack: $stack_name"
     
     aws cloudformation create-stack \
-        --stack-name $stack_name \
+        --stack-name "$stack_name" \
         --template-body file://templates/DSTAccount.yaml \
-        --parameters ParameterKey=DSTMasterLambdaRoleArn,ParameterValue=$lambda_role_arn \
+        --parameters ParameterKey=DSTMasterLambdaRoleArn,ParameterValue="$lambda_role_arn" \
         --capabilities CAPABILITY_NAMED_IAM
     
     print_status "Waiting for stack creation to complete..."
-    aws cloudformation wait stack-create-complete --stack-name $stack_name
+    aws cloudformation wait stack-create-complete --stack-name "$stack_name"
     
     if [ $? -eq 0 ]; then
         print_status "Account stack deployed successfully"
         
         # Get the account role ARN
         local account_role_arn=$(aws cloudformation describe-stacks \
-            --stack-name $stack_name \
+            --stack-name "$stack_name" \
             --query 'Stacks[0].Outputs[?OutputKey==`DSTAccountRoleArn`].OutputValue' \
             --output text)
         
@@ -138,6 +153,47 @@ deploy_account_stack() {
         echo "Use this ARN when updating the master stack."
     else
         print_error "Failed to deploy account stack"
+        exit 1
+    fi
+}
+
+# Function to update master stack with account role ARNs
+update_master_stack() {
+    local stack_name=$1
+    local account_role_arns=$2
+    local deploy_region=${3:-""}
+    
+    print_status "Updating master stack: $stack_name with account role ARNs"
+    
+    # Add region flag if specified
+    local region_flag=""
+    if [ -n "$deploy_region" ]; then
+        region_flag="--region $deploy_region"
+        print_status "Updating stack in region: $deploy_region"
+    fi
+    
+    # Escape commas in account role ARNs parameter
+    local escaped_role_arns="${account_role_arns//,/\\,}"
+    
+    aws cloudformation update-stack \
+        --stack-name "$stack_name" \
+        --use-previous-template \
+        --parameters \
+            "ParameterKey=LambdaS3Bucket,UsePreviousValue=true" \
+            "ParameterKey=AlertEmail,UsePreviousValue=true" \
+            "ParameterKey=Regions,UsePreviousValue=true" \
+            "ParameterKey=Tags,UsePreviousValue=true" \
+            "ParameterKey=DSTAccountRoleArns,ParameterValue=$escaped_role_arns" \
+        --capabilities CAPABILITY_NAMED_IAM \
+        $region_flag
+    
+    print_status "Waiting for stack update to complete..."
+    aws cloudformation wait stack-update-complete --stack-name "$stack_name" $region_flag
+    
+    if [ $? -eq 0 ]; then
+        print_status "Master stack updated successfully"
+    else
+        print_error "Failed to update master stack"
         exit 1
     fi
 }
@@ -153,13 +209,13 @@ main() {
     case $1 in
         "master")
             if [ $# -lt 4 ]; then
-                print_error "Usage: $0 master <stack-name> <s3-bucket> <alert-email> [regions] [tags]"
+                print_error "Usage: $0 master <stack-name> <s3-bucket> <alert-email> [regions] [tags] [deploy-region]"
                 exit 1
             fi
             
             create_lambda_package
             upload_to_s3 $3
-            deploy_master_stack $2 $3 $4 $5 $6
+            deploy_master_stack $2 $3 $4 $5 $6 $7
             ;;
         "account")
             if [ $# -lt 3 ]; then
@@ -169,25 +225,39 @@ main() {
             
             deploy_account_stack $2 $3
             ;;
+        "update")
+            if [ $# -lt 3 ]; then
+                print_error "Usage: $0 update <stack-name> <account-role-arns> [deploy-region]"
+                exit 1
+            fi
+            
+            update_master_stack $2 $3 $4
+            ;;
         "package")
             create_lambda_package
             ;;
         *)
-            echo "Usage: $0 {master|account|package}"
+            echo "Usage: $0 {master|account|update|package}"
             echo ""
             echo "Commands:"
-            echo "  master <stack-name> <s3-bucket> <alert-email> [regions] [tags]"
+            echo "  master <stack-name> <s3-bucket> <alert-email> [regions] [tags] [deploy-region]"
             echo "    Deploy the master stack with Lambda function and EventBridge rules"
+            echo "    deploy-region: Optional AWS region where stack should be deployed (must match S3 bucket region)"
             echo ""
             echo "  account <stack-name> <lambda-role-arn>"
             echo "    Deploy the account stack with cross-account IAM role"
+            echo ""
+            echo "  update <stack-name> <account-role-arns> [deploy-region]"
+            echo "    Update the master stack with account role ARNs from step 2"
             echo ""
             echo "  package"
             echo "    Create Lambda deployment package only"
             echo ""
             echo "Examples:"
             echo "  $0 master RDSDSTMaster my-bucket user@example.com"
+            echo "  $0 master RDSDSTMaster my-bucket user@example.com \"us-east-1,us-west-2\" \"none\" us-west-2"
             echo "  $0 account RDSDSTAccount arn:aws:iam::123456789012:role/RDSDSTMaster-LambdaExecutionRole"
+            echo "  $0 update RDSDSTMaster arn:aws:iam::123456789012:role/RDSDSTAccount-Role"
             exit 1
             ;;
     esac
