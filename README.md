@@ -130,15 +130,20 @@ The `deploy.sh` script automates the deployment process with built-in validation
 
 #### Step 3: Update Master Stack
 ```bash
-./deploy.sh update <stack-name> <account-role-arns>
+./deploy.sh update <stack-name> <account-role-arns> [--append]
 ```
 
-**Example (single account):**
+**Example (first account - replaces wildcard):**
 ```bash
 ./deploy.sh update RDSDSTMasterStack arn:aws:iam::123456789012:role/RDSDSTAccountStack-Role-ABC123
 ```
 
-**Example (multiple accounts):**
+**Example (adding additional accounts - preserves existing):**
+```bash
+./deploy.sh update RDSDSTMasterStack arn:aws:iam::999999999999:role/NewAccount-Role --append
+```
+
+**Example (multiple accounts at once):**
 ```bash
 ./deploy.sh update RDSDSTMasterStack "arn:aws:iam::111111111111:role/Role1,arn:aws:iam::222222222222:role/Role2"
 ```
@@ -146,11 +151,13 @@ The `deploy.sh` script automates the deployment process with built-in validation
 **Parameters:**
 - `<stack-name>`: Master stack name from Step 1
 - `<account-role-arns>`: Account Role ARN(s) from Step 2 (comma-separated for multiple accounts)
+- `[--append]`: Optional flag to append new ARNs to existing ones instead of replacing
 
 **What this does:**
 - Updates the master stack with account role ARNs
 - Preserves all other stack parameters
 - Enables Lambda to assume roles in target accounts
+- With `--append` flag: Adds new ARNs to existing ones (useful when adding more accounts later)
 
 **Optional: Package Only**
 To create the Lambda package without deploying:

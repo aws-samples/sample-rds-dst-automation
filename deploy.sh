@@ -160,8 +160,9 @@ deploy_account_stack() {
 # Function to update master stack with account role ARNs
 update_master_stack() {
     local stack_name=$1
-    local account_role_arns=$2
+    local new_role_arns=$2
     local deploy_region=${3:-""}
+    local append=${4:-"false"}
     
     print_status "Updating master stack: $stack_name with account role ARNs"
     
@@ -172,8 +173,26 @@ update_master_stack() {
         print_status "Updating stack in region: $deploy_region"
     fi
     
+    # Get current parameter value if appending
+    local final_role_arns="$new_role_arns"
+    if [ "$append" = "true" ]; then
+        print_status "Retrieving existing role ARNs from stack..."
+        local current_arns=$(aws cloudformation describe-stacks \
+            --stack-name "$stack_name" \
+            $region_flag \
+            --query 'Stacks[0].Parameters[?ParameterKey==`DSTAccountRoleArns`].ParameterValue' \
+            --output text)
+        
+        if [ -n "$current_arns" ] && [ "$current_arns" != "*" ]; then
+            final_role_arns="${current_arns},${new_role_arns}"
+            print_status "Appending to existing ARNs: $current_arns"
+        fi
+    fi
+    
     # Escape commas in account role ARNs parameter
-    local escaped_role_arns="${account_role_arns//,/\\,}"
+    local escaped_role_arns="${final_role_arns//,/\\,}"
+    
+    print_status "Final role ARNs: $final_role_arns"
     
     aws cloudformation update-stack \
         --stack-name "$stack_name" \
@@ -227,11 +246,17 @@ main() {
             ;;
         "update")
             if [ $# -lt 3 ]; then
-                print_error "Usage: $0 update <stack-name> <account-role-arns> [deploy-region]"
+                print_error "Usage: $0 update <stack-name> <account-role-arns> [deploy-region] [--append]"
                 exit 1
             fi
             
-            update_master_stack $2 $3 $4
+            # Check if --append flag is present
+            local append="false"
+            if [ "$5" = "--append" ] || [ "$4" = "--append" ]; then
+                append="true"
+            fi
+            
+            update_master_stack $2 $3 $4 $append
             ;;
         "package")
             create_lambda_package
@@ -247,8 +272,9 @@ main() {
             echo "  account <stack-name> <lambda-role-arn>"
             echo "    Deploy the account stack with cross-account IAM role"
             echo ""
-            echo "  update <stack-name> <account-role-arns> [deploy-region]"
+            echo "  update <stack-name> <account-role-arns> [deploy-region] [--append]"
             echo "    Update the master stack with account role ARNs from step 2"
+            echo "    Use --append flag to add new ARNs to existing ones (preserves old values)"
             echo ""
             echo "  package"
             echo "    Create Lambda deployment package only"
@@ -258,6 +284,7 @@ main() {
             echo "  $0 master RDSDSTMaster my-bucket user@example.com \"us-east-1,us-west-2\" \"none\" us-west-2"
             echo "  $0 account RDSDSTAccount arn:aws:iam::123456789012:role/RDSDSTMaster-LambdaExecutionRole"
             echo "  $0 update RDSDSTMaster arn:aws:iam::123456789012:role/RDSDSTAccount-Role"
+            echo "  $0 update RDSDSTMaster arn:aws:iam::999999999999:role/NewAccount-Role --append"
             exit 1
             ;;
     esac
