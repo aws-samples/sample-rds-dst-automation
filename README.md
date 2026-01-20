@@ -130,18 +130,27 @@ The `deploy.sh` script automates the deployment process with built-in validation
 
 #### Step 3: Update Master Stack
 ```bash
-aws cloudformation update-stack \
-  --stack-name RDSDSTMasterStack \
-  --use-previous-template \
-  --parameters \
-    ParameterKey=DSTAccountRoleArns,ParameterValue="<ACCOUNT-ROLE-ARN-FROM-STEP-2>" \
-  --capabilities CAPABILITY_NAMED_IAM
+./deploy.sh update <stack-name> <account-role-arns>
 ```
 
-**For multiple accounts**, provide comma-separated role ARNs:
+**Example (single account):**
 ```bash
-ParameterValue="arn:aws:iam::111111111111:role/Role1,arn:aws:iam::222222222222:role/Role2"
+./deploy.sh update RDSDSTMasterStack arn:aws:iam::123456789012:role/RDSDSTAccountStack-Role-ABC123
 ```
+
+**Example (multiple accounts):**
+```bash
+./deploy.sh update RDSDSTMasterStack "arn:aws:iam::111111111111:role/Role1,arn:aws:iam::222222222222:role/Role2"
+```
+
+**Parameters:**
+- `<stack-name>`: Master stack name from Step 1
+- `<account-role-arns>`: Account Role ARN(s) from Step 2 (comma-separated for multiple accounts)
+
+**What this does:**
+- Updates the master stack with account role ARNs
+- Preserves all other stack parameters
+- Enables Lambda to assume roles in target accounts
 
 **Optional: Package Only**
 To create the Lambda package without deploying:
