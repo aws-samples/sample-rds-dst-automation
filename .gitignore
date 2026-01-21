@@ -152,3 +152,6 @@ Thumbs.db
 # CloudFormation
 *.template
 packaged-template.yaml
+# Test resources (not for public repo)
+deploy-test-resources.sh
+templates/TestRDS*.yaml

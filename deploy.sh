@@ -250,13 +250,23 @@ main() {
                 exit 1
             fi
             
-            # Check if --append flag is present
+            # Check if --append flag is present and determine region
             local append="false"
-            if [ "$5" = "--append" ] || [ "$4" = "--append" ]; then
+            local region=""
+            
+            # Check 4th parameter
+            if [ "$4" = "--append" ]; then
+                append="true"
+            elif [ -n "$4" ] && [ "$4" != "--append" ]; then
+                region="$4"
+            fi
+            
+            # Check 5th parameter
+            if [ "$5" = "--append" ]; then
                 append="true"
             fi
             
-            update_master_stack $2 $3 $4 $append
+            update_master_stack $2 $3 "$region" $append
             ;;
         "package")
             create_lambda_package
