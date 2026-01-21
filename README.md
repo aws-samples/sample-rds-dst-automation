@@ -169,10 +169,19 @@ To create the Lambda package without deploying:
 
 #### Step 1: Create Lambda Package
 ```bash
+# Create deployment directory
+mkdir -p deployment
+
+# Create Lambda package
 cd src
 zip -r ../deployment/rds-function.zip rds.py
 cd ..
+
+# Upload to S3
 aws s3 cp deployment/rds-function.zip s3://<S3-BUCKET>/
+
+# Clean up (optional)
+rm -rf deployment
 ```
 
 #### Step 2: Deploy Master Stack
@@ -181,15 +190,17 @@ aws cloudformation create-stack \
   --stack-name RDSDSTMasterStack \
   --template-body file://templates/DSTMaster.yaml \
   --parameters \
-    ParameterKey=LambdaS3Bucket,ParameterValue=<S3_BUCKET> \
-    ParameterKey=AlertEmail,ParameterValue=<EMAIL> \
-    ParameterKey=Regions,ParameterValue="us-east-1,us-west-2" \
-    ParameterKey=Tags,ParameterValue="Environment=Production" \
-    ParameterKey=DSTAccountRoleArns,ParameterValue="*" \
+    "ParameterKey=LambdaS3Bucket,ParameterValue=<S3_BUCKET>" \
+    "ParameterKey=AlertEmail,ParameterValue=<EMAIL>" \
+    "ParameterKey=Regions,ParameterValue=us-east-1\\,us-west-2" \
+    "ParameterKey=Tags,ParameterValue=Environment=Production" \
+    "ParameterKey=DSTAccountRoleArns,ParameterValue=*" \
   --capabilities CAPABILITY_NAMED_IAM
 ```
 
-**Note**: Use `"*"` for DSTAccountRoleArns initially. Update in Step 4.
+**Note**: 
+- Use `"*"` for DSTAccountRoleArns initially. Update in Step 4.
+- Commas in parameter values must be escaped with `\\,` for AWS CLI v2
 
 #### Step 3: Deploy Account Stack
 ```bash
@@ -206,9 +217,18 @@ aws cloudformation update-stack \
   --stack-name RDSDSTMasterStack \
   --use-previous-template \
   --parameters \
-    ParameterKey=DSTAccountRoleArns,ParameterValue=<COMMA_SEPARATED_ROLE_ARNS> \
+    "ParameterKey=LambdaS3Bucket,UsePreviousValue=true" \
+    "ParameterKey=AlertEmail,UsePreviousValue=true" \
+    "ParameterKey=Regions,UsePreviousValue=true" \
+    "ParameterKey=Tags,UsePreviousValue=true" \
+    "ParameterKey=DSTAccountRoleArns,ParameterValue=<ROLE_ARN>" \
   --capabilities CAPABILITY_NAMED_IAM
 ```
+
+**Note**: 
+- Replace `<ROLE_ARN>` with the account role ARN from Step 3
+- For multiple accounts, escape commas: `arn:aws:iam::111111111111:role/Role1\\,arn:aws:iam::222222222222:role/Role2`
+- Must specify all parameters with either new values or `UsePreviousValue=true`
 
 ## Configuration
 
