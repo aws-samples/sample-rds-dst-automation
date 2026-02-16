@@ -76,6 +76,8 @@ deploy_master_stack() {
     local regions=${4:-"us-east-1,us-east-2"}
     local tags=${5:-"none"}
     local deploy_region=${6:-""}
+    local dst_start=${7:-"0 8 ? MAR 1#2 *"}
+    local dst_end=${8:-"0 8 ? NOV 1#1 *"}
     
     print_status "Deploying master stack: $stack_name"
     
@@ -90,6 +92,9 @@ deploy_master_stack() {
     local escaped_regions="${regions//,/\\,}"
     local escaped_tags="${tags//,/\\,}"
     
+    print_status "DST Start Schedule: $dst_start"
+    print_status "DST End Schedule: $dst_end"
+    
     # Use individual parameter flags to avoid parsing issues
     aws cloudformation create-stack \
         --stack-name "$stack_name" \
@@ -99,6 +104,8 @@ deploy_master_stack() {
             "ParameterKey=AlertEmail,ParameterValue=$alert_email" \
             "ParameterKey=Regions,ParameterValue=$escaped_regions" \
             "ParameterKey=Tags,ParameterValue=$escaped_tags" \
+            "ParameterKey=DSTStartScheduleExpression,ParameterValue=$dst_start" \
+            "ParameterKey=DSTEndScheduleExpression,ParameterValue=$dst_end" \
             "ParameterKey=DSTAccountRoleArns,ParameterValue=*" \
         --capabilities CAPABILITY_NAMED_IAM \
         $region_flag
@@ -228,13 +235,13 @@ main() {
     case $1 in
         "master")
             if [ $# -lt 4 ]; then
-                print_error "Usage: $0 master <stack-name> <s3-bucket> <alert-email> [regions] [tags] [deploy-region]"
+                print_error "Usage: $0 master <stack-name> <s3-bucket> <alert-email> [regions] [tags] [deploy-region] [dst-start] [dst-end]"
                 exit 1
             fi
             
             create_lambda_package
             upload_to_s3 $3
-            deploy_master_stack $2 $3 $4 $5 $6 $7
+            deploy_master_stack $2 $3 $4 $5 $6 $7 $8 $9
             ;;
         "account")
             if [ $# -lt 3 ]; then
@@ -275,9 +282,11 @@ main() {
             echo "Usage: $0 {master|account|update|package}"
             echo ""
             echo "Commands:"
-            echo "  master <stack-name> <s3-bucket> <alert-email> [regions] [tags] [deploy-region]"
+            echo "  master <stack-name> <s3-bucket> <alert-email> [regions] [tags] [deploy-region] [dst-start] [dst-end]"
             echo "    Deploy the master stack with Lambda function and EventBridge rules"
             echo "    deploy-region: Optional AWS region where stack should be deployed (must match S3 bucket region)"
+            echo "    dst-start: Optional DST start cron expression (default: '0 8 ? MAR 1#2 *' - US/Canada)"
+            echo "    dst-end: Optional DST end cron expression (default: '0 8 ? NOV 1#1 *' - US/Canada)"
             echo ""
             echo "  account <stack-name> <lambda-role-arn>"
             echo "    Deploy the account stack with cross-account IAM role"
@@ -290,8 +299,15 @@ main() {
             echo "    Create Lambda deployment package only"
             echo ""
             echo "Examples:"
+            echo "  # US/Canada (default)"
             echo "  $0 master RDSDSTMaster my-bucket user@example.com"
-            echo "  $0 master RDSDSTMaster my-bucket user@example.com \"us-east-1,us-west-2\" \"none\" us-west-2"
+            echo ""
+            echo "  # Europe (last Sunday in March and October)"
+            echo "  $0 master RDSDSTMaster my-bucket user@example.com \"eu-west-1,eu-central-1\" \"none\" \"\" \"0 1 ? MAR 0#5 *\" \"0 1 ? OCT 0#5 *\""
+            echo ""
+            echo "  # Australia (first Sunday in October and April)"
+            echo "  $0 master RDSDSTMaster my-bucket user@example.com \"ap-southeast-2\" \"none\" \"\" \"0 16 ? OCT 1#1 *\" \"0 16 ? APR 1#1 *\""
+            echo ""
             echo "  $0 account RDSDSTAccount arn:aws:iam::123456789012:role/RDSDSTMaster-LambdaExecutionRole"
             echo "  $0 update RDSDSTMaster arn:aws:iam::123456789012:role/RDSDSTAccount-Role"
             echo "  $0 update RDSDSTMaster arn:aws:iam::999999999999:role/NewAccount-Role --append"

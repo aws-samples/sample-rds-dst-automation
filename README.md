@@ -89,12 +89,22 @@ The `deploy.sh` script automates the deployment process with built-in validation
 
 #### Step 1: Deploy Master Stack
 ```bash
-./deploy.sh master <stack-name> <s3-bucket> <alert-email> [regions] [tags]
+./deploy.sh master <stack-name> <s3-bucket> <alert-email> [regions] [tags] [deploy-region] [dst-start] [dst-end]
 ```
 
-**Example:**
+**Example (US/Canada - default):**
 ```bash
 ./deploy.sh master RDSDSTMasterStack my-deployment-bucket user@example.com "us-east-1,us-west-2" "Environment=Production"
+```
+
+**Example (Europe):**
+```bash
+./deploy.sh master RDSDSTMasterStack my-deployment-bucket user@example.com "eu-west-1,eu-central-1" "Environment=Production" "" "0 1 ? MAR 0#5 *" "0 1 ? OCT 0#5 *"
+```
+
+**Example (Australia):**
+```bash
+./deploy.sh master RDSDSTMasterStack my-deployment-bucket user@example.com "ap-southeast-2" "Environment=Production" "" "0 16 ? OCT 1#1 *" "0 16 ? APR 1#1 *"
 ```
 
 **Parameters:**
@@ -103,6 +113,9 @@ The `deploy.sh` script automates the deployment process with built-in validation
 - `<alert-email>`: Email address for SNS notifications
 - `[regions]`: (Optional) Comma-separated regions (default: `us-east-1,us-east-2`)
 - `[tags]`: (Optional) Tag filtering (default: `none`)
+- `[deploy-region]`: (Optional) AWS region for stack deployment
+- `[dst-start]`: (Optional) DST start cron expression (default: `0 8 ? MAR 1#2 *`)
+- `[dst-end]`: (Optional) DST end cron expression (default: `0 8 ? NOV 1#1 *`)
 
 **What this does:**
 - Creates the Lambda deployment package
@@ -194,11 +207,31 @@ aws cloudformation create-stack \
     ParameterKey=AlertEmail,ParameterValue=<EMAIL> \
     ParameterKey=Regions,ParameterValue="us-east-1,us-west-2" \
     ParameterKey=Tags,ParameterValue="Environment=Production" \
+    ParameterKey=DSTStartScheduleExpression,ParameterValue="0 8 ? MAR 1#2 *" \
+    ParameterKey=DSTEndScheduleExpression,ParameterValue="0 8 ? NOV 1#1 *" \
     ParameterKey=DSTAccountRoleArns,ParameterValue="*" \
   --capabilities CAPABILITY_NAMED_IAM
 ```
 
-**Note**: Use `"*"` for DSTAccountRoleArns initially. Update in Step 4.
+**Note**: 
+- Use `"*"` for DSTAccountRoleArns initially. Update in Step 4.
+- Customize `DSTStartScheduleExpression` and `DSTEndScheduleExpression` for your region (see [DST Schedules](#dst-schedules))
+
+**Example for Europe:**
+```bash
+aws cloudformation create-stack \
+  --stack-name RDSDSTMasterStack \
+  --template-body file://templates/DSTMaster.yaml \
+  --parameters \
+    ParameterKey=LambdaS3Bucket,ParameterValue=<S3_BUCKET> \
+    ParameterKey=AlertEmail,ParameterValue=<EMAIL> \
+    ParameterKey=Regions,ParameterValue="eu-west-1,eu-central-1" \
+    ParameterKey=Tags,ParameterValue="Environment=Production" \
+    ParameterKey=DSTStartScheduleExpression,ParameterValue="0 1 ? MAR 0#5 *" \
+    ParameterKey=DSTEndScheduleExpression,ParameterValue="0 1 ? OCT 0#5 *" \
+    ParameterKey=DSTAccountRoleArns,ParameterValue="*" \
+  --capabilities CAPABILITY_NAMED_IAM
+```
 
 #### Step 3: Deploy Account Stack
 ```bash
@@ -236,6 +269,27 @@ aws cloudformation update-stack \
 - **TAG_LIST** - Resource filtering tags in key=value format (e.g., `Environment=Production,Project=MyApp`)
 - **TOPIC_ARN** - SNS topic for notifications
 
+### Updating DST Schedules After Deployment
+
+If you need to change DST schedules after initial deployment (e.g., moving from US to EU schedules), update the CloudFormation stack:
+
+```bash
+aws cloudformation update-stack \
+  --stack-name RDSDSTMasterStack \
+  --use-previous-template \
+  --parameters \
+    ParameterKey=LambdaS3Bucket,UsePreviousValue=true \
+    ParameterKey=AlertEmail,UsePreviousValue=true \
+    ParameterKey=Regions,UsePreviousValue=true \
+    ParameterKey=Tags,UsePreviousValue=true \
+    ParameterKey=DSTAccountRoleArns,UsePreviousValue=true \
+    ParameterKey=DSTStartScheduleExpression,ParameterValue="0 1 ? MAR 0#5 *" \
+    ParameterKey=DSTEndScheduleExpression,ParameterValue="0 1 ? OCT 0#5 *" \
+  --capabilities CAPABILITY_NAMED_IAM
+```
+
+This updates only the DST schedule parameters while preserving all other configuration.
+
 ### Tag-Based Resource Filtering
 
 The solution uses two types of tags:
@@ -266,9 +320,53 @@ The solution automatically manages a `dst` tag on each processed resource:
 2. DST Start runs again → Skips resources with `dst=true` (duplicate prevention)
 3. DST End runs → Updates windows → Sets `dst=false`
 
-### Default Schedules
+### DST Schedules
+
+The solution uses EventBridge cron expressions to trigger Lambda execution during DST transitions. Default schedules follow US/Canada DST rules, but you can customize them for any region.
+
+#### Default Schedules (US/Canada)
 - **DST Start**: Second Sunday in March at 8:00 UTC (`0 8 ? MAR 1#2 *`)
 - **DST End**: First Sunday in November at 8:00 UTC (`0 8 ? NOV 1#1 *`)
+
+#### Customizing for Different Regions
+
+Different countries observe DST on different dates. You can customize the schedules during deployment:
+
+**Europe (EU)** - Last Sunday in March and October at 1:00 UTC:
+- DST Start: `0 1 ? MAR 0#5 *`
+- DST End: `0 1 ? OCT 0#5 *`
+
+**Australia** - First Sunday in October and April at 16:00 UTC:
+- DST Start: `0 16 ? OCT 1#1 *`
+- DST End: `0 16 ? APR 1#1 *`
+
+**New Zealand** - Last Sunday in September and first Sunday in April at 14:00 UTC:
+- DST Start: `0 14 ? SEP 0#5 *`
+- DST End: `0 14 ? APR 1#1 *`
+
+**Chile** - First Sunday in September and first Sunday in April at 4:00 UTC:
+- DST Start: `0 4 ? SEP 1#1 *`
+- DST End: `0 4 ? APR 1#1 *`
+
+#### Cron Expression Format
+
+EventBridge cron expressions use the format: `minute hour day-of-month month day-of-week year`
+
+Key patterns for DST schedules:
+- `1#1` = First occurrence of the day (e.g., first Sunday)
+- `1#2` = Second occurrence of the day (e.g., second Sunday)
+- `0#5` = Last occurrence of the day (e.g., last Sunday)
+- `0` = Sunday, `1` = Monday, etc.
+
+For more details, see [EventBridge cron expressions documentation](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-cron-expressions.html).
+
+#### Countries Without DST
+
+Many countries and regions do not observe DST, including most of Asia, Africa, and parts of South America. If your RDS instances are in regions that don't observe DST, this solution may not be necessary. However, if you have a global deployment with some regions observing DST and others not, you can:
+
+1. Deploy separate stacks for different regions with appropriate schedules
+2. Use tag-based filtering to target only resources in DST-observing regions
+3. Disable EventBridge rules for regions that don't observe DST
 
 ## Testing
 
