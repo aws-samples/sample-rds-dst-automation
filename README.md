@@ -82,6 +82,19 @@ You can deploy this solution using either the automated deployment script or man
 
 The `deploy.sh` script automates the deployment process with built-in validation and error handling.
 
+**Understanding Region Parameters:**
+
+This solution uses two different region concepts:
+
+1. **RDS Regions** (`regions` parameter): AWS regions where your RDS instances are located. The Lambda function will scan these regions for RDS instances to update.
+
+2. **Deployment Region** (`deploy-region` parameter): AWS region where the CloudFormation stack (Lambda, EventBridge, SNS) will be deployed. This must match your S3 bucket region.
+
+**Key Points:**
+- The Lambda function can manage RDS instances in any region, regardless of where the stack is deployed
+- If you omit `deploy-region`, the stack deploys to your AWS CLI default region
+- Your S3 bucket must be in the same region as the stack deployment
+
 **Script Usage:**
 ```bash
 ./deploy.sh {master|account|package} [arguments]
@@ -99,21 +112,23 @@ The `deploy.sh` script automates the deployment process with built-in validation
 
 **Example (Europe):**
 ```bash
-./deploy.sh master RDSDSTMasterStack my-deployment-bucket user@example.com "eu-west-1,eu-central-1" "Environment=Production" "" "0 1 ? MAR 0#5 *" "0 1 ? OCT 0#5 *"
+# Deploy stack in eu-west-1, manage RDS instances in eu-west-1 and eu-central-1
+./deploy.sh master RDSDSTMasterStack my-eu-bucket user@example.com "eu-west-1,eu-central-1" "Environment=Production" "eu-west-1" "0 1 ? MAR 0#5 *" "0 1 ? OCT 0#5 *"
 ```
 
 **Example (Australia):**
 ```bash
-./deploy.sh master RDSDSTMasterStack my-deployment-bucket user@example.com "ap-southeast-2" "Environment=Production" "" "0 16 ? OCT 1#1 *" "0 16 ? APR 1#1 *"
+# Deploy stack in ap-southeast-2, manage RDS instances in ap-southeast-2
+./deploy.sh master RDSDSTMasterStack my-au-bucket user@example.com "ap-southeast-2" "Environment=Production" "ap-southeast-2" "0 16 ? OCT 1#1 *" "0 16 ? APR 1#1 *"
 ```
 
 **Parameters:**
 - `<stack-name>`: CloudFormation stack name (e.g., `RDSDSTMasterStack`)
 - `<s3-bucket>`: S3 bucket for Lambda deployment package
 - `<alert-email>`: Email address for SNS notifications
-- `[regions]`: (Optional) Comma-separated regions (default: `us-east-1,us-east-2`)
-- `[tags]`: (Optional) Tag filtering (default: `none`)
-- `[deploy-region]`: (Optional) AWS region for stack deployment
+- `[regions]`: (Optional) Comma-separated AWS regions where RDS instances are located (default: `us-east-1,us-east-2`)
+- `[tags]`: (Optional) Tag filtering for RDS resources (default: `none`)
+- `[deploy-region]`: (Optional) AWS region where the CloudFormation stack will be deployed. Must match the S3 bucket region. If omitted, uses your AWS CLI default region. Use this when your S3 bucket is in a different region than your CLI default.
 - `[dst-start]`: (Optional) DST start cron expression (default: `0 8 ? MAR 1#2 *`)
 - `[dst-end]`: (Optional) DST end cron expression (default: `0 8 ? NOV 1#1 *`)
 
@@ -122,6 +137,12 @@ The `deploy.sh` script automates the deployment process with built-in validation
 - Uploads it to S3
 - Deploys the master CloudFormation stack
 - Outputs the Lambda Execution Role ARN (save this for Step 2)
+
+**Important Notes:**
+- The `regions` parameter specifies which AWS regions the Lambda function will scan for RDS instances
+- The `deploy-region` parameter specifies where the CloudFormation stack itself is deployed
+- The S3 bucket must be in the same region as the `deploy-region` (or your AWS CLI default region if not specified)
+- The Lambda function can manage RDS instances in any region listed in `regions`, regardless of where the stack is deployed
 
 #### Step 2: Deploy Account Stack
 ```bash
@@ -252,6 +273,8 @@ aws cloudformation update-stack \
     ParameterKey=AlertEmail,UsePreviousValue=true \
     ParameterKey=Regions,UsePreviousValue=true \
     ParameterKey=Tags,UsePreviousValue=true \
+    ParameterKey=DSTStartScheduleExpression,UsePreviousValue=true \
+    ParameterKey=DSTEndScheduleExpression,UsePreviousValue=true \
     ParameterKey=DSTAccountRoleArns,ParameterValue=<ROLE_ARN> \
   --capabilities CAPABILITY_NAMED_IAM
 ```
