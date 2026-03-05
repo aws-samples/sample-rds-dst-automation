@@ -35,6 +35,12 @@ This solution addresses the challenge of maintaining consistent RDS backup and m
 - **Cross-Account Access**: IAM roles for multi-account operations
 - **EventBridge Rules**: Scheduled execution for DST transitions
 
+### Resource Processing
+The solution processes three types of RDS resources:
+1. **Standalone RDS Instances**: Updates both maintenance and backup windows
+2. **Aurora Clusters**: Updates cluster-level maintenance and backup windows
+3. **Aurora Cluster Member Instances**: Updates instance-level maintenance windows (backup windows are inherited from the cluster and cannot be modified at the instance level)
+
 ## Files
 
 - `src/rds.py` - Lambda function implementation
@@ -46,7 +52,8 @@ This solution addresses the challenge of maintaining consistent RDS backup and m
 ## Features
 
 - **Cross-account RDS resource management** - Manage RDS instances across multiple AWS accounts
-- **Multi-resource support** - Handles both RDS instances and Aurora clusters
+- **Multi-resource support** - Handles RDS instances, Aurora clusters, and Aurora cluster member instances
+- **Comprehensive window management** - Updates both maintenance and backup windows for standalone resources, and maintenance windows for Aurora cluster members
 - **Tag-based resource filtering** - Selectively process resources using custom tags (e.g., `Environment=Production`)
 - **Duplicate prevention** - Automatic DST tag management prevents redundant updates
 - **SNS notifications** - Real-time alerts for operation status and errors

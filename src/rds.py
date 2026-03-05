@@ -98,7 +98,8 @@ class DSTManager:
     def modify_db_resource(self, rds_client: boto3.client, 
                           resource_info: Dict, 
                           resource_type: str, 
-                          dst: str) -> bool:
+                          dst: str,
+                          is_cluster_member: bool = False) -> bool:
         """Modify RDS instance or cluster maintenance and backup windows"""
         try:
             identifier = (resource_info['DBInstanceIdentifier'] if resource_type == 'instance' 
@@ -118,23 +119,29 @@ class DSTManager:
                 logger.info(f"DST already updated for {resource_type}: {identifier}")
                 return False
 
-            # Calculate new windows
+            # Calculate new maintenance window
             mwin = resource_info["PreferredMaintenanceWindow"]
-            bwin = resource_info["PreferredBackupWindow"]
-            
             new_mwin = (f"{self.calculate_new_time(mwin.split('-')[0], dst)}-"
                        f"{self.calculate_new_time(mwin.split('-')[1], dst)}")
-            new_bwin = (f"{self.calculate_new_time(bwin.split('-')[0], dst)}-"
-                       f"{self.calculate_new_time(bwin.split('-')[1], dst)}")
+
+            # Prepare modification parameters
+            modify_params = {
+                f'DB{resource_type.capitalize()}Identifier': identifier,
+                'PreferredMaintenanceWindow': new_mwin
+            }
+
+            # Only update backup window if not a cluster member instance
+            # Cluster member instances inherit backup window from cluster
+            if not is_cluster_member:
+                bwin = resource_info["PreferredBackupWindow"]
+                new_bwin = (f"{self.calculate_new_time(bwin.split('-')[0], dst)}-"
+                           f"{self.calculate_new_time(bwin.split('-')[1], dst)}")
+                modify_params['PreferredBackupWindow'] = new_bwin
 
             # Modify resource
             modify_func = (rds_client.modify_db_instance if resource_type == 'instance' 
                          else rds_client.modify_db_cluster)
-            modify_func(
-                **{f'DB{resource_type.capitalize()}Identifier': identifier,
-                   'PreferredMaintenanceWindow': new_mwin,
-                   'PreferredBackupWindow': new_bwin}
-            )
+            modify_func(**modify_params)
 
             # Update DST tag
             rds_client.add_tags_to_resource(
@@ -170,6 +177,18 @@ class DSTManager:
             clusters = rds.describe_db_clusters()['DBClusters']
             for cluster in clusters:
                 self.modify_db_resource(rds, cluster, 'cluster', self.dst)
+                
+                # Process Aurora instances within the cluster
+                for member in cluster.get('DBClusterMembers', []):
+                    instance_id = member['DBInstanceIdentifier']
+                    try:
+                        instance = rds.describe_db_instances(
+                            DBInstanceIdentifier=instance_id
+                        )['DBInstances'][0]
+                        # Pass is_cluster_member=True to skip backup window update
+                        self.modify_db_resource(rds, instance, 'instance', self.dst, is_cluster_member=True)
+                    except ClientError as e:
+                        logger.error(f"Failed to process cluster instance {instance_id}: {str(e)}")
 
         except ClientError as e:
             logger.error(f"Error processing region {region}: {str(e)}")
