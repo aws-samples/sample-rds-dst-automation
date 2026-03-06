@@ -20,4 +20,4 @@ mkdocs==1.5.3
 mkdocs-material==9.5.3
 
 # AWS CLI for deployment
-awscli==1.32.6
+awscli==1.44.38
