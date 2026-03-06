@@ -325,7 +325,7 @@ aws cloudformation update-stack \
 
 **Note**: 
 - Replace `<account-role-arn>` with the account role ARN from Step 3
-- For multiple accounts, use comma-separated ARNs: arn:aws:iam::111111111111:role/Role1\\,arn:aws:iam::222222222222:role/Role2
+- For multiple accounts, use comma-separated ARNs: `arn:aws:iam::111111111111:role/Role1\\,arn:aws:iam::222222222222:role/Role2`
 - When adding new role ARNs, you must include ALL existing ARNs plus the new ones (CloudFormation replaces, not appends)
 - All parameters must be specified with either new values or `UsePreviousValue=true`
 
