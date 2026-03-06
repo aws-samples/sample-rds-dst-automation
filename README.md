@@ -109,7 +109,7 @@ This solution uses two different region concepts:
 
 #### Step 1: Deploy Master Stack
 ```bash
-./deploy.sh master <stack-name> <s3-bucket> <alert-email> [regions] [tags] [deploy-region] [dst-start] [dst-end]
+./deploy.sh master <master-stack-name> <s3-bucket> <alert-email> [regions] [tags] [deploy-region] [dst-start] [dst-end]
 ```
 
 **Example (US/Canada - default):**
@@ -130,7 +130,7 @@ This solution uses two different region concepts:
 ```
 
 **Parameters:**
-- `<stack-name>`: CloudFormation stack name (e.g., `RDSDSTMasterStack`)
+- `<master-stack-name>`: CloudFormation stack name (e.g., `RDSDSTMasterStack`)
 - `<s3-bucket>`: S3 bucket for Lambda deployment package
 - `<alert-email>`: Email address for SNS notifications
 - `[regions]`: (Optional) Comma-separated AWS regions where RDS instances are located (default: `us-east-1,us-east-2`)
@@ -153,7 +153,7 @@ This solution uses two different region concepts:
 
 #### Step 2: Deploy Account Stack
 ```bash
-./deploy.sh account <stack-name> <lambda-role-arn>
+./deploy.sh account <account-stack-name> <lambda-role-arn>
 ```
 
 **Example:**
@@ -162,7 +162,7 @@ This solution uses two different region concepts:
 ```
 
 **Parameters:**
-- `<stack-name>`: CloudFormation stack name (e.g., `RDSDSTAccountStack`)
+- `<account-stack-name>`: CloudFormation stack name (e.g., `RDSDSTAccountStack`)
 - `<lambda-role-arn>`: Lambda Execution Role ARN from Step 1
 
 **What this does:**
@@ -171,7 +171,7 @@ This solution uses two different region concepts:
 
 #### Step 3: Update Master Stack
 ```bash
-./deploy.sh update <stack-name> <account-role-arns> [--append]
+./deploy.sh update <master-stack-name> <account-role-arns> [--append]
 ```
 
 **Example (first account - replaces wildcard):**
@@ -190,7 +190,7 @@ This solution uses two different region concepts:
 ```
 
 **Parameters:**
-- `<stack-name>`: Master stack name from Step 1
+- `<master-stack-name>`: Master stack name from Step 1
 - `<account-role-arns>`: Account Role ARN(s) from Step 2 (comma-separated for multiple accounts)
 - `[--append]`: Optional flag to append new ARNs to existing ones instead of replacing
 
@@ -228,13 +228,13 @@ rm -rf deployment
 #### Step 2: Deploy Master Stack
 ```bash
 aws cloudformation create-stack \
-  --stack-name RDSDSTMasterStack \
+  --stack-name <master-stack-name> \
   --template-body file://templates/DSTMaster.yaml \
   --parameters \
-    ParameterKey=LambdaS3Bucket,ParameterValue=<S3_BUCKET> \
-    ParameterKey=AlertEmail,ParameterValue=<EMAIL> \
-    ParameterKey=Regions,ParameterValue="us-east-1,us-west-2" \
-    ParameterKey=Tags,ParameterValue="Environment=Production" \
+    ParameterKey=LambdaS3Bucket,ParameterValue=<s3-bucket> \
+    ParameterKey=AlertEmail,ParameterValue=<email> \
+    ParameterKey=Regions,ParameterValue=us-east-1\\,us-east-2 \
+    ParameterKey=Tags,ParameterValue=none \
     ParameterKey=DSTStartScheduleExpression,ParameterValue="0 8 ? MAR 1#2 *" \
     ParameterKey=DSTEndScheduleExpression,ParameterValue="0 8 ? NOV 1#1 *" \
     ParameterKey=DSTAccountRoleArns,ParameterValue="*" \
@@ -244,36 +244,73 @@ aws cloudformation create-stack \
 **Note**: 
 - Use `"*"` for DSTAccountRoleArns initially. Update in Step 4.
 - Customize `DSTStartScheduleExpression` and `DSTEndScheduleExpression` for your region (see [DST Schedules](#dst-schedules))
+- To specify multiple tags, escape commas with `\\` (e.g., `ParameterKey=Tags,ParameterValue=Environment=Production\\,Project=MyApp`)
 
 **Example for Europe:**
 ```bash
 aws cloudformation create-stack \
-  --stack-name RDSDSTMasterStack \
+  --stack-name <master-stack-name> \
   --template-body file://templates/DSTMaster.yaml \
   --parameters \
-    ParameterKey=LambdaS3Bucket,ParameterValue=<S3_BUCKET> \
-    ParameterKey=AlertEmail,ParameterValue=<EMAIL> \
-    ParameterKey=Regions,ParameterValue="eu-west-1,eu-central-1" \
-    ParameterKey=Tags,ParameterValue="Environment=Production" \
+    ParameterKey=LambdaS3Bucket,ParameterValue=<s3-bucket> \
+    ParameterKey=AlertEmail,ParameterValue=<email> \
+    ParameterKey=Regions,ParameterValue=eu-west-1\\,eu-central-1 \
+    ParameterKey=Tags,ParameterValue=none \
     ParameterKey=DSTStartScheduleExpression,ParameterValue="0 1 ? MAR 0#5 *" \
     ParameterKey=DSTEndScheduleExpression,ParameterValue="0 1 ? OCT 0#5 *" \
     ParameterKey=DSTAccountRoleArns,ParameterValue="*" \
   --capabilities CAPABILITY_NAMED_IAM
 ```
 
+**Wait for Stack Creation:**
+```bash
+# Wait for the stack to complete
+aws cloudformation wait stack-create-complete --stack-name <master-stack-name>
+```
+
+**Retrieve Lambda Role ARN:**
+```bash
+# Get the Lambda Execution Role ARN (needed for Step 3)
+aws cloudformation describe-stacks \
+  --stack-name <master-stack-name> \
+  --query 'Stacks[0].Outputs[?OutputKey==`LambdaExecutionRoleArn`].OutputValue' \
+  --output text
+```
+
+Save this ARN value - you'll need it for the next step.
+
 #### Step 3: Deploy Account Stack
 ```bash
 aws cloudformation create-stack \
-  --stack-name RDSDSTAccountStack \
+  --stack-name <account-stack-name> \
   --template-body file://templates/DSTAccount.yaml \
-  --parameters ParameterKey=DSTMasterLambdaRoleArn,ParameterValue=<LAMBDA_ROLE_ARN> \
+  --parameters ParameterKey=DSTMasterLambdaRoleArn,ParameterValue=<lambda-role-arn> \
   --capabilities CAPABILITY_NAMED_IAM
 ```
+
+**Note**: Replace `<lambda-role-arn>` with the Lambda Execution Role ARN retrieved from Step 2.
+
+**Wait for Stack Creation:**
+```bash
+# Wait for the stack to complete
+aws cloudformation wait stack-create-complete --stack-name <account-stack-name>
+```
+
+**Retrieve Account Role ARN:**
+```bash
+# Get the Account Role ARN (needed for Step 4)
+aws cloudformation describe-stacks \
+  --stack-name <account-stack-name> \
+  --query 'Stacks[0].Outputs[?OutputKey==`DSTAccountRoleArn`].OutputValue' \
+  --output text
+```
+
+Save this ARN value - you'll need it for the next step.
 
 #### Step 4: Update Master Stack
 ```bash
 aws cloudformation update-stack \
-  --stack-name RDSDSTMasterStack \
+  --stack-name <master-stack-name> \
   --use-previous-template \
   --parameters \
     ParameterKey=LambdaS3Bucket,UsePreviousValue=true \
@@ -282,15 +319,23 @@ aws cloudformation update-stack \
     ParameterKey=Tags,UsePreviousValue=true \
     ParameterKey=DSTStartScheduleExpression,UsePreviousValue=true \
     ParameterKey=DSTEndScheduleExpression,UsePreviousValue=true \
-    ParameterKey=DSTAccountRoleArns,ParameterValue=<ROLE_ARN> \
+    ParameterKey=DSTAccountRoleArns,ParameterValue=<account-role-arn> \
   --capabilities CAPABILITY_NAMED_IAM
 ```
 
 **Note**: 
-- Replace `<ROLE_ARN>` with the account role ARN from Step 3
-- For multiple accounts, use comma-separated ARNs: `"arn:aws:iam::111111111111:role/Role1,arn:aws:iam::222222222222:role/Role2"`
+- Replace `<account-role-arn>` with the account role ARN from Step 3
+- For multiple accounts, use comma-separated ARNs: arn:aws:iam::111111111111:role/Role1\\,arn:aws:iam::222222222222:role/Role2
 - When adding new role ARNs, you must include ALL existing ARNs plus the new ones (CloudFormation replaces, not appends)
 - All parameters must be specified with either new values or `UsePreviousValue=true`
+
+**Wait for Stack Update:**
+```bash
+# Wait for the stack update to complete
+aws cloudformation wait stack-update-complete --stack-name <master-stack-name>
+```
+
+**Deployment Complete!** Your RDS DST automation solution is now fully configured. You can proceed directly to the [Testing](#testing) section to verify the setup, or continue reading about configuration options below.
 
 ## Configuration
 
@@ -305,7 +350,7 @@ If you need to change DST schedules after initial deployment (e.g., moving from 
 
 ```bash
 aws cloudformation update-stack \
-  --stack-name RDSDSTMasterStack \
+  --stack-name <master-stack-name> \
   --use-previous-template \
   --parameters \
     ParameterKey=LambdaS3Bucket,UsePreviousValue=true \
@@ -325,28 +370,33 @@ This updates only the DST schedule parameters while preserving all other configu
 The solution uses two types of tags:
 
 #### 1. Custom Filter Tags (TAG_LIST)
-Define which RDS resources to process using custom tags. Only resources matching **all** specified tags will be updated.
+Define which RDS resources to process using custom tags. Resources matching **any** of the specified tags will be updated.
 
 **Examples:**
 ```bash
 # Process only production resources
-TAG_LIST="Environment=Production"
+TAG_LIST=Environment=Production
 
-# Process resources matching multiple tags (AND logic)
-TAG_LIST="Environment=Production,Project=MyApp"
+# Process resources matching any of the specified tags (OR logic)
+TAG_LIST=Environment=Production,Project=MyApp
 
 # Process all resources (no filtering)
-TAG_LIST="none"
+TAG_LIST=none
+```
+
+**Note**: When passing multiple tags in CloudFormation CLI commands, escape commas with `\\` to prevent CloudFormation from splitting the value:
+```bash
+ParameterKey=Tags,ParameterValue=Environment=Production\\,Project=MyApp
 ```
 
 #### 2. DST Status Tag (Automatic)
 The solution automatically manages a `dst` tag on each processed resource:
-- **Purpose**: Prevents duplicate processing during the same DST transition
-- **Values**: `"true"` (DST started) or `"false"` (DST ended)
-- **Behavior**: Resources with matching DST tag value are skipped
+- **First Processing**: When a resource is processed for the first time, the `dst` tag is created and set based on the operation (`"true"` for DST start, `"false"` for DST end)
+- **Subsequent Runs**: The tag value is updated to reflect the latest DST operation
+- **Duplicate Prevention**: Resources whose `dst` tag already matches the current operation value are skipped, preventing redundant updates during the same DST transition
 
 **Example workflow:**
-1. DST Start runs → Updates windows → Sets `dst=true`
+1. DST Start runs → Updates windows → Sets `dst=true` (tag created if it doesn't exist)
 2. DST Start runs again → Skips resources with `dst=true` (duplicate prevention)
 3. DST End runs → Updates windows → Sets `dst=false`
 
@@ -412,7 +462,7 @@ Test the Lambda function manually using AWS CLI:
 #### DST Start Test (Spring Forward)
 ```bash
 aws lambda invoke \
-  --function-name <STACK-NAME>-function \
+  --function-name <master-stack-name>-function \
   --payload '{"dst": "true"}' \
   --cli-binary-format raw-in-base64-out \
   response.json
@@ -423,7 +473,7 @@ cat response.json
 #### DST End Test (Fall Back)
 ```bash
 aws lambda invoke \
-  --function-name <STACK-NAME>-function \
+  --function-name <master-stack-name>-function \
   --payload '{"dst": "false"}' \
   --cli-binary-format raw-in-base64-out \
   response.json
@@ -458,21 +508,21 @@ cat response.json
 1. **Check RDS Windows**: Verify maintenance and backup windows changed
 ```bash
 aws rds describe-db-instances \
-  --db-instance-identifier <INSTANCE-ID> \
+  --db-instance-identifier <instance-id> \
   --query 'DBInstances[0].[PreferredMaintenanceWindow,PreferredBackupWindow]'
 ```
 
 2. **Check DST Tags**: Verify dst tag was updated
 ```bash
 aws rds list-tags-for-resource \
-  --resource-name <INSTANCE-ARN> \
+  --resource-name <instance-arn> \
   --query 'TagList[?Key==`dst`]'
 ```
 
 3. **Check CloudWatch Logs**: Review execution logs
 ```bash
 aws logs describe-log-streams \
-  --log-group-name "/aws/lambda/<STACK-NAME>-function" \
+  --log-group-name "/aws/lambda/<master-stack-name>-function" \
   --order-by LastEventTime --descending --max-items 1
 ```
 
@@ -482,10 +532,10 @@ aws logs describe-log-streams \
 Run the same DST operation twice to verify duplicate prevention:
 ```bash
 # First run - should process
-aws lambda invoke --function-name <STACK-NAME>-function --payload '{"dst": "true"}' response1.json
+aws lambda invoke --function-name <master-stack-name>-function --payload '{"dst": "true"}' response1.json
 
 # Second run - should skip (duplicate prevention)
-aws lambda invoke --function-name <STACK-NAME>-function --payload '{"dst": "true"}' response2.json
+aws lambda invoke --function-name <master-stack-name>-function --payload '{"dst": "true"}' response2.json
 ```
 
 #### Tag Filtering Test
@@ -503,7 +553,7 @@ aws lambda invoke --function-name <STACK-NAME>-function --payload '{"dst": "true
 #### Invalid Parameter Test
 ```bash
 aws lambda invoke \
-  --function-name <STACK-NAME>-function \
+  --function-name <master-stack-name>-function \
   --payload '{"dst": "invalid"}' \
   response-error.json
 ```
@@ -549,8 +599,8 @@ For comprehensive testing procedures, see [TESTING.md](TESTING.md).
 To avoid future charges, delete CloudFormation stacks in both designated and target accounts:
 
 ```bash
-aws cloudformation delete-stack --stack-name RDSDSTMasterStack
-aws cloudformation delete-stack --stack-name RDSDSTAccountStack
+aws cloudformation delete-stack --stack-name <master-stack-name>
+aws cloudformation delete-stack --stack-name <account-stack-name>
 ```
 
 ## Security
